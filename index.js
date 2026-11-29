@@ -180,6 +180,11 @@ async function startPlayback({ guild, voiceChannel, textChannel, url, mode }) {
     adapterCreator: guild.voiceAdapterCreator,
     selfDeaf: true,
   });
+  connection.on('stateChange', (o, n) => {
+    console.log(`[voice] ${o.status} -> ${n.status}${n.closeCode ? ` (close ${n.closeCode})` : ''}`);
+  });
+  connection.on('error', (e) => console.error('[voice error]', e));
+
   const audioPlayer = createAudioPlayer();
   connection.subscribe(audioPlayer);
 
@@ -214,6 +219,7 @@ async function startPlayback({ guild, voiceChannel, textChannel, url, mode }) {
   try {
     await entersState(connection, VoiceConnectionStatus.Ready, 15000);
   } catch {
+    console.error(`[voice] ما وصل لـ Ready، الحالة الحالية: ${connection.state.status}`);
     endSession(session);
     throw new PlaybackError('ما قدرت أدخل الروم الصوتي.');
   }
