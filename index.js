@@ -33,6 +33,8 @@ const TOKEN = process.env.DISCORD_TOKEN || '';
 const GUILD_ID = process.env.GUILD_ID || '';
 // اختياري: كوكيز يوتيوب بصيغة JSON (مصفوفة) عشان يوتيوب يقبل السيرفر
 const YT_COOKIES = process.env.YT_COOKIES || '';
+// اختياري (يُنصح به): مفتاح YouTube Data API v3 للبحث بالاسم
+const YT_API_KEY = process.env.YT_API_KEY || '';
 
 function buildYtAgent() {
   if (!YT_COOKIES) return undefined;
@@ -80,6 +82,26 @@ function isYoutubeUrl(text) {
   }
 }
 
+// بحث رسمي عبر YouTube Data API (ما ينحظر من السيرفر)
+async function searchWithApi(query) {
+  const params = new URLSearchParams({
+    part: 'snippet',
+    type: 'video',
+    maxResults: '1',
+    q: query,
+    key: YT_API_KEY,
+  });
+  const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    console.error('YouTube API error:', res.status, String(data?.error?.message || '').slice(0, 300));
+    throw new PlaybackError('ما قدرت أبحث في يوتيوب (مفتاح API غير صالح أو تجاوزت الحد اليومي).');
+  }
+  const item = data.items?.[0];
+  if (!item?.id?.videoId) return null;
+  return { url: `https://www.youtube.com/watch?v=${item.id.videoId}`, title: item.snippet.title };
+}
+
 // يحوّل رابط أو اسم أغنية إلى رابط يوتيوب
 async function resolveSong(input) {
   const text = input.trim();
@@ -89,9 +111,18 @@ async function resolveSong(input) {
     });
     return { url: text, title: info.videoDetails.title };
   }
+  if (YT_API_KEY) {
+    const found = await searchWithApi(text);
+    if (!found) throw new PlaybackError('ما لقيت نتيجة بهذا الاسم على يوتيوب.');
+    return found;
+  }
+
   const result = await ytSearch(text);
   const video = result?.videos?.[0];
-  if (!video) throw new PlaybackError('ما لقيت نتيجة بهذا الاسم على يوتيوب.');
+  if (!video) {
+    console.warn('yt-search رجّع 0 نتائج (غالباً يوتيوب يحظر البحث من السيرفر). حط YT_API_KEY.');
+    throw new PlaybackError('ما لقيت نتيجة بهذا الاسم على يوتيوب.');
+  }
   return { url: video.url, title: video.title };
 }
 
